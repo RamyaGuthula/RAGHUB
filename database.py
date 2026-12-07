@@ -59,3 +59,63 @@ def add_user(full_name, email):
 
     finally:
         connection.close()
+
+def update_user(user_id, full_name, email):
+
+    connection = get_connection()
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            UPDATE dbo.Users
+            SET FullName = ?, Email = ?
+            WHERE UserId = ?
+        """, (full_name, email, user_id))
+
+        connection.commit()
+
+        return cursor.rowcount
+
+    finally:
+        connection.close()
+
+def deactivate_user(user_id):
+
+    connection = get_connection()
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            UPDATE dbo.Users
+            SET IsActive = 0
+            WHERE UserId = ?
+        """, (user_id,))
+
+        connection.commit()
+
+        return cursor.rowcount
+
+    finally:
+        connection.close()
+
+def activate_user(user_id):
+
+    connection = get_connection()
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            UPDATE dbo.Users
+            SET IsActive = 1
+            WHERE UserId = ? AND IsActive = 0
+        """, (user_id,))
+
+        connection.commit()
+
+        return cursor.rowcount
+
+    finally:
+        connection.close()
