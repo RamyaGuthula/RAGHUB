@@ -119,3 +119,65 @@ def activate_user(user_id):
 
     finally:
         connection.close()
+
+
+def set_user_password(user_id, password_hash):
+
+    connection = get_connection()
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            UPDATE dbo.Users
+            SET PasswordHash = ?
+            WHERE UserId = ?
+        """, (password_hash, user_id))
+
+        connection.commit()
+
+        return cursor.rowcount
+
+    finally:
+        connection.close()
+
+
+def get_user_by_email(email):
+
+    connection = get_connection()
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            SELECT
+                u.UserId,
+                u.FullName,
+                u.Email,
+                u.PasswordHash,
+                u.IsActive,
+                r.RoleName
+            FROM dbo.Users u
+            LEFT JOIN dbo.UserRoles ur
+                ON u.UserId = ur.UserId
+            LEFT JOIN dbo.Roles r
+                ON ur.RoleId = r.RoleId
+            WHERE u.Email = ?
+        """, (email,))
+
+        row = cursor.fetchone()
+
+        if row:
+            return {
+                "UserId": row[0],
+                "FullName": row[1],
+                "Email": row[2],
+                "PasswordHash": row[3],
+                "IsActive": row[4],
+                "RoleName": row[5]
+            }
+
+        return None
+
+    finally:
+        connection.close()
