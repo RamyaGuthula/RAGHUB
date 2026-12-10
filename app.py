@@ -1,6 +1,7 @@
 
 import streamlit as st
 from database import get_users, add_user, update_user, deactivate_user, activate_user
+from auth import login_user
 
 # Page configuration
 st.set_page_config(
@@ -9,6 +10,56 @@ st.set_page_config(
     layout="wide"
 )
 
+# Login session state
+if "user" not in st.session_state:
+    st.session_state.user = None
+    
+
+# Login screen
+if st.session_state.user is None:
+
+    st.title("RAGHub - GenAI Knowledge Assistant")
+
+    st.subheader("Login")
+
+    with st.form("login_form"):
+
+        email = st.text_input("Email")
+
+        password = st.text_input(
+            "Password",
+            type="password"
+        )
+
+        login_button = st.form_submit_button("Login")
+
+        if login_button:
+
+            user, message = login_user(email, password)
+
+            if user:
+                st.session_state.user = user
+                st.success(message)
+                st.rerun()
+
+            else:
+                st.error(message)
+
+# Stop application access if user is not logged in
+if st.session_state.user is None:
+    st.stop()
+
+# Display logged-in user
+st.write(
+    f"Logged in as: {st.session_state.user['FullName']} "
+    f"({st.session_state.user['RoleName']})"
+)
+
+# Logout
+if st.button("Logout"):
+    st.session_state.user = None
+    st.rerun()
+    
 # Application title
 st.title("RAGHub - GenAI Knowledge Assistant")
 st.write("Welcome to RAGHub!")
@@ -25,179 +76,181 @@ if st.button("Submit"):
         st.warning("Please enter your question.")
 
 # Admin Portal section
-st.divider()
+if st.session_state.user["RoleName"] == "Admin":
 
-st.subheader("Admin Portal")
-st.write("User Management")
+    st.divider()
 
-if st.button("View Users"):
+    st.subheader("Admin Portal")
+    st.write("User Management")
+
+    if st.button("View Users"):
+        try:
+            users = get_users()
+
+            if users:
+                st.success("Users retrieved successfully!")
+
+                st.dataframe(
+                    users,
+                    use_container_width=True
+                )
+            else:
+                st.info("No users found.")
+
+        except Exception as e:
+            st.error(f"Database error: {e}")
+
+    st.divider()
+
+    st.subheader("Add New User")
+
+    with st.form("add_user_form"):
+
+        full_name = st.text_input("Full Name")
+        email = st.text_input("Email Address")
+
+        submit = st.form_submit_button("Add User")
+
+        if submit:
+
+            if not full_name or not email:
+                st.warning("Please enter both name and email.")
+
+            else:
+                try:
+                    add_user(full_name, email)
+
+                    st.success("User added successfully!")
+
+                except Exception as e:
+                    st.error(f"Unable to add user: {e}")
+
+    st.divider()
+
+    st.subheader("Update User")
+
     try:
         users = get_users()
 
         if users:
-            st.success("Users retrieved successfully!")
 
-            st.dataframe(
+            selected_user = st.selectbox(
+                "Select User",
                 users,
-                use_container_width=True
+                format_func=lambda user: f"{user['UserId']} - {user['FullName']}"
             )
+
+            with st.form("update_user_form"):
+
+                full_name = st.text_input(
+                    "Full Name",
+                    value=selected_user["FullName"]
+                )
+
+                email = st.text_input(
+                    "Email Address",
+                    value=selected_user["Email"]
+                )
+
+                submit = st.form_submit_button("Update User")
+
+                if submit:
+
+                    if not full_name or not email:
+                        st.warning("Please enter both name and email.")
+
+                    else:
+                        try:
+                            result = update_user(
+                                selected_user["UserId"],
+                                full_name,
+                                email
+                            )
+
+                            if result > 0:
+                                st.success("User updated successfully!")
+                            else:
+                                st.warning("No user record was updated.")
+
+                        except Exception as e:
+                            st.error(f"Unable to update user: {e}")
+
         else:
-            st.info("No users found.")
+            st.info("No users available to update.")
 
     except Exception as e:
         st.error(f"Database error: {e}")
 
-st.divider()
+    st.divider()
+    st.subheader("Deactivate User")
 
-st.subheader("Add New User")
+    try:
+        users = get_users()
 
-with st.form("add_user_form"):
+        active_users = [
+            user for user in users
+            if user["IsActive"]
+        ]
 
-    full_name = st.text_input("Full Name")
-    email = st.text_input("Email Address")
+        if active_users:
+            selected_user = st.selectbox(
+                "Select User to Deactivate",
+                active_users,
+                format_func=lambda user: f"{user['UserId']} - {user['FullName']}",
+                key="deactivate_user_select"
+            )
 
-    submit = st.form_submit_button("Add User")
+            if st.button("Deactivate User"):
+                try:
+                    result = deactivate_user(selected_user["UserId"])
 
-    if submit:
+                    if result > 0:
+                        st.success("User deactivated successfully!")
+                    else:
+                        st.warning("No user record was updated.")
 
-        if not full_name or not email:
-            st.warning("Please enter both name and email.")
+                except Exception as e:
+                    st.error(f"Unable to deactivate user: {e}")
 
         else:
-            try:
-                add_user(full_name, email)
+            st.info("No active users available.")
 
-                st.success("User added successfully!")
+    except Exception as e:
+        st.error(f"Database error: {e}")
 
-            except Exception as e:
-                st.error(f"Unable to add user: {e}")
+    st.divider()
+    st.subheader("Activate User")
 
-st.divider()
+    try:
+        users = get_users()
 
-st.subheader("Update User")
+        inactive_users = [
+            user for user in users
+            if not user["IsActive"]
+        ]
 
-try:
-    users = get_users()
-
-    if users:
-
-        selected_user = st.selectbox(
-            "Select User",
-            users,
-            format_func=lambda user: f"{user['UserId']} - {user['FullName']}"
-        )
-
-        with st.form("update_user_form"):
-
-            full_name = st.text_input(
-                "Full Name",
-                value=selected_user["FullName"]
+        if inactive_users:
+            selected_user = st.selectbox(
+                "Select User to Activate",
+                inactive_users,
+                format_func=lambda user: f"{user['UserId']} - {user['FullName']}",
+                key="activate_user_select"
             )
 
-            email = st.text_input(
-                "Email Address",
-                value=selected_user["Email"]
-            )
+            if st.button("Activate User"):
+                try:
+                    result = activate_user(selected_user["UserId"])
 
-            submit = st.form_submit_button("Update User")
+                    if result > 0:
+                        st.success("User activated successfully!")
+                    else:
+                        st.warning("No user record was updated.")
 
-            if submit:
+                except Exception as e:
+                    st.error(f"Unable to activate user: {e}")
 
-                if not full_name or not email:
-                    st.warning("Please enter both name and email.")
+        else:
+            st.info("No inactive users available.")
 
-                else:
-                    try:
-                        result = update_user(
-                            selected_user["UserId"],
-                            full_name,
-                            email
-                        )
-
-                        if result > 0:
-                            st.success("User updated successfully!")
-                        else:
-                            st.warning("No user record was updated.")
-
-                    except Exception as e:
-                        st.error(f"Unable to update user: {e}")
-
-    else:
-        st.info("No users available to update.")
-
-except Exception as e:
-    st.error(f"Database error: {e}")
-
-st.divider()
-st.subheader("Deactivate User")
-
-try:
-    users = get_users()
-
-    active_users = [
-        user for user in users
-        if user["IsActive"]
-    ]
-
-    if active_users:
-        selected_user = st.selectbox(
-            "Select User to Deactivate",
-            active_users,
-            format_func=lambda user: f"{user['UserId']} - {user['FullName']}",
-            key="deactivate_user_select"
-        )
-
-        if st.button("Deactivate User"):
-            try:
-                result = deactivate_user(selected_user["UserId"])
-
-                if result > 0:
-                    st.success("User deactivated successfully!")
-                else:
-                    st.warning("No user record was updated.")
-
-            except Exception as e:
-                st.error(f"Unable to deactivate user: {e}")
-
-    else:
-        st.info("No active users available.")
-
-except Exception as e:
-    st.error(f"Database error: {e}")
-
-st.divider()
-st.subheader("Activate User")
-
-try:
-    users = get_users()
-
-    inactive_users = [
-        user for user in users
-        if not user["IsActive"]
-    ]
-
-    if inactive_users:
-        selected_user = st.selectbox(
-            "Select User to Activate",
-            inactive_users,
-            format_func=lambda user: f"{user['UserId']} - {user['FullName']}",
-            key="activate_user_select"
-        )
-
-        if st.button("Activate User"):
-            try:
-                result = activate_user(selected_user["UserId"])
-
-                if result > 0:
-                    st.success("User activated successfully!")
-                else:
-                    st.warning("No user record was updated.")
-
-            except Exception as e:
-                st.error(f"Unable to activate user: {e}")
-
-    else:
-        st.info("No inactive users available.")
-
-except Exception as e:
-    st.error(f"Database error: {e}")
+    except Exception as e:
+        st.error(f"Database error: {e}")
