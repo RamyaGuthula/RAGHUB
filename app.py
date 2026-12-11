@@ -1,7 +1,9 @@
 
 import streamlit as st
+import os
 from database import get_users, add_user, update_user, deactivate_user, activate_user
 from auth import login_user
+from document_processor import extract_text
 
 # Page configuration
 st.set_page_config(
@@ -59,13 +61,48 @@ st.write(
 if st.button("Logout"):
     st.session_state.user = None
     st.rerun()
-    
+
 # Application title
 st.title("RAGHub - GenAI Knowledge Assistant")
 st.write("Welcome to RAGHub!")
 
 # Document Q&A section
 st.subheader("Ask your documents")
+
+# Document Upload
+st.subheader("Upload Documents")
+
+uploaded_file = st.file_uploader(
+    "Choose a PDF or TXT file",
+    type=["pdf", "txt"]
+)
+
+if uploaded_file is not None:
+
+    file_path = os.path.join(
+        "documents",
+        uploaded_file.name
+    )
+
+    with open(file_path, "wb") as file:
+        file.write(uploaded_file.getbuffer())
+
+    st.success(f"Document saved successfully: {uploaded_file.name}")
+
+    # Extract document text
+    extracted_text = extract_text(file_path)
+
+    if extracted_text.strip():
+        st.subheader("Extracted Document Text")
+
+        st.text_area(
+            "Document Content",
+            extracted_text,
+            height=300
+        )
+
+    else:
+        st.warning("No readable text found in this document.")
 
 question = st.text_input("Enter your question:")
 
