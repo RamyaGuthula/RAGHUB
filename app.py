@@ -4,6 +4,10 @@ import os
 from database import get_users, add_user, update_user, deactivate_user, activate_user
 from auth import login_user
 from document_processor import extract_text
+from document_processor import chunk_text
+from embedding_service import generate_embeddings
+from vector_store import create_faiss_index, add_embeddings
+from rag_pipeline import ask_question
 
 # Page configuration
 st.set_page_config(
@@ -16,6 +20,15 @@ st.set_page_config(
 if "user" not in st.session_state:
     st.session_state.user = None
     
+# RAG session state
+if "chunks" not in st.session_state:
+    st.session_state.chunks = []
+
+if "faiss_index" not in st.session_state:
+    st.session_state.faiss_index = None
+
+if "processed_file" not in st.session_state:
+    st.session_state.processed_file = None
 
 # Login screen
 if st.session_state.user is None:
@@ -79,38 +92,99 @@ uploaded_file = st.file_uploader(
 
 if uploaded_file is not None:
 
-    file_path = os.path.join(
-        "documents",
-        uploaded_file.name
-    )
+    if st.session_state.processed_file != uploaded_file.name:
 
-    with open(file_path, "wb") as file:
-        file.write(uploaded_file.getbuffer())
+        os.makedirs("documents", exist_ok=True)
 
-    st.success(f"Document saved successfully: {uploaded_file.name}")
-
-    # Extract document text
-    extracted_text = extract_text(file_path)
-
-    if extracted_text.strip():
-        st.subheader("Extracted Document Text")
-
-        st.text_area(
-            "Document Content",
-            extracted_text,
-            height=300
+        file_path = os.path.join(
+            "documents",
+            uploaded_file.name
         )
 
+        with open(file_path, "wb") as file:
+            file.write(uploaded_file.getbuffer())
+
+        try:
+            # Step 1: Extract document text
+            extracted_text = extract_text(file_path)
+
+            if extracted_text.strip():
+
+                # Step 2: Split text into chunks
+                chunks = chunk_text(extracted_text)
+
+                # Step 3: Generate Gemini embeddings
+                embeddings = generate_embeddings(chunks)
+
+                # Step 4: Create FAISS index
+                index = create_faiss_index()
+
+                # Step 5: Store embeddings
+                add_embeddings(index, embeddings)
+
+                # Save RAG data in Streamlit session
+                st.session_state.chunks = chunks
+                st.session_state.faiss_index = index
+                st.session_state.processed_file = uploaded_file.name
+
+                st.success(
+                    f"Document processed successfully: {uploaded_file.name}"
+                )
+
+                st.write("Total chunks:", len(chunks))
+                st.write("Vectors stored:", index.ntotal)
+
+            else:
+                st.warning("No readable text found in this document.")
+
+        except Exception as e:
+            st.error(f"Document processing failed: {e}")
+
     else:
-        st.warning("No readable text found in this document.")
+        st.info("This document is already processed in this session.")
+
+# Display extracted document text
+if st.session_state.chunks:
+    with st.expander("View Document Chunks"):
+        for i, chunk in enumerate(st.session_state.chunks):
+            st.write(f"Chunk {i + 1}")
+            st.write(chunk)
+
+# Question and Answer section
+st.divider()
+st.subheader("Ask a Question")
 
 question = st.text_input("Enter your question:")
 
-if st.button("Submit"):
-    if question:
-        st.success(f"You entered: {question}")
+if st.button("Submit Question"):
+
+    if not question.strip():
+        st.warning("Please enter a question.")
+
+    elif st.session_state.faiss_index is None:
+        st.warning("Please upload and process a document first.")
+
     else:
-        st.warning("Please enter your question.")
+        try:
+            result = ask_question(
+                st.session_state.faiss_index,
+                question,
+                st.session_state.chunks,
+                top_k=3
+            )
+
+            st.subheader("Generated Answer")
+            st.write(result["answer"])
+
+            st.subheader("Retrieved Sources")
+
+            for i, source in enumerate(result["sources"]):
+                with st.expander(f"Source {i + 1}"):
+                    st.write(source)
+
+        except Exception as e:
+            st.error(f"Unable to generate answer: {e}")
+
 
 # Admin Portal section
 if st.session_state.user["RoleName"] == "Admin":
