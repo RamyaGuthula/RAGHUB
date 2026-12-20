@@ -9,7 +9,7 @@ import os
 load_dotenv()
 
 GENERATION_MODEL = "gemini-3.5-flash-lite"
-
+SIMILARITY_THRESHOLD = 0.60
 
 def generate_answer(question, retrieved_chunks):
 
@@ -53,27 +53,40 @@ Provide a clear and simple answer.
     finally:
         client.close()
 
-def retrieve_relevant_chunks(index, question, chunks, top_k=3):
 
-    # Generate embedding for the user's question
+def retrieve_relevant_chunks(
+    index,
+    question,
+    chunks,
+    top_k=3,
+    similarity_threshold=SIMILARITY_THRESHOLD
+):
+
+    # Step 1: Generate embedding for the question
     question_embedding = generate_embeddings([question])
 
-    # Search FAISS for the closest document vectors
-    distances, indices = search_embeddings(
+    # Step 2: Search FAISS using cosine similarity
+    similarities, indices = search_embeddings(
         index,
         question_embedding,
         top_k=top_k
     )
 
-    # Retrieve the original text chunks
+    # Step 3: Retrieve only sufficiently relevant chunks
     retrieved_chunks = []
 
-    for position in indices[0]:
-        if position != -1:
+    for similarity, position in zip(
+        similarities[0],
+        indices[0]
+    ):
+
+        if position == -1:
+            continue
+
+        if similarity >= similarity_threshold:
             retrieved_chunks.append(chunks[position])
 
     return retrieved_chunks
-
 
 
 def ask_question(index, question, chunks, top_k=3):
