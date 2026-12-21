@@ -1,7 +1,18 @@
 
 import streamlit as st
 import os
-from database import get_users, add_user, update_user, deactivate_user, activate_user
+from database import (
+    get_users,
+    add_user,
+    update_user,
+    deactivate_user,
+    activate_user,
+    save_document,
+    save_document_chunks,
+    get_document,
+    get_document_chunks,
+    get_latest_document
+)
 from auth import login_user
 from document_processor import extract_text
 from document_processor import chunk_text
@@ -29,6 +40,9 @@ if "faiss_index" not in st.session_state:
 
 if "processed_file" not in st.session_state:
     st.session_state.processed_file = None
+
+if "restore_attempted" not in st.session_state:
+    st.session_state.restore_attempted = False
 
 # Login screen
 if st.session_state.user is None:
@@ -79,6 +93,46 @@ if st.button("Logout"):
 st.title("RAGHub - GenAI Knowledge Assistant")
 st.write("Welcome to RAGHub!")
 
+# Restore previously saved document after application restart
+if not st.session_state.restore_attempted:
+
+    st.session_state.restore_attempted = True
+
+    try:
+        saved_document = get_latest_document()
+
+        if saved_document:
+
+            document_id = saved_document["DocumentId"]
+
+            # Retrieve saved chunks from SQL Server
+            saved_chunks = get_document_chunks(document_id)
+
+            if saved_chunks:
+
+                # Regenerate embeddings
+                embeddings = generate_embeddings(saved_chunks)
+
+                # Rebuild FAISS index
+                index = create_faiss_index()
+
+                add_embeddings(index, embeddings)
+
+                # Restore data into Streamlit session
+                st.session_state.chunks = saved_chunks
+                st.session_state.faiss_index = index
+                st.session_state.processed_file = saved_document["FileName"]
+
+                st.success(
+                    f"Previously saved document restored: {saved_document['FileName']}"
+                )
+
+                st.write("Total chunks restored:", len(saved_chunks))
+                st.write("Vectors restored:", index.ntotal)
+
+    except Exception as e:
+        st.error(f"Document restoration failed: {e}")
+
 # Document Q&A section
 st.subheader("Ask your documents")
 
@@ -113,13 +167,25 @@ if uploaded_file is not None:
                 # Step 2: Split text into chunks
                 chunks = chunk_text(extracted_text)
 
-                # Step 3: Generate Gemini embeddings
+                # Step 3: Save document metadata in SQL Server
+                document_id = save_document(
+                    uploaded_file.name,
+                    len(chunks)
+                )
+
+                # Step 4: Save document chunks in SQL Server
+                save_document_chunks(
+                    document_id,
+                    chunks
+                )
+
+                # Step 5: Generate Gemini embeddings
                 embeddings = generate_embeddings(chunks)
 
-                # Step 4: Create FAISS index
+                # Step 6: Create FAISS index
                 index = create_faiss_index()
 
-                # Step 5: Store embeddings
+                # Step 7: Store embeddings
                 add_embeddings(index, embeddings)
 
                 # Save RAG data in Streamlit session
@@ -142,13 +208,6 @@ if uploaded_file is not None:
 
     else:
         st.info("This document is already processed in this session.")
-
-# Display extracted document text
-if st.session_state.chunks:
-    with st.expander("View Document Chunks"):
-        for i, chunk in enumerate(st.session_state.chunks):
-            st.write(f"Chunk {i + 1}")
-            st.write(chunk)
 
 # Question and Answer section
 st.divider()
@@ -175,12 +234,6 @@ if st.button("Submit Question"):
 
             st.subheader("Generated Answer")
             st.write(result["answer"])
-
-            st.subheader("Retrieved Sources")
-
-            for i, source in enumerate(result["sources"]):
-                with st.expander(f"Source {i + 1}"):
-                    st.write(source)
 
         except Exception as e:
             st.error(f"Unable to generate answer: {e}")

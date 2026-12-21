@@ -181,3 +181,126 @@ def get_user_by_email(email):
 
     finally:
         connection.close()
+
+def save_document(filename, total_chunks):
+
+    connection = get_connection()
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            INSERT INTO dbo.Documents
+                (FileName, TotalChunks, Status)
+            OUTPUT INSERTED.DocumentId
+            VALUES (?, ?, ?)
+        """, (filename, total_chunks, "Processed"))
+
+        document_id = cursor.fetchone()[0]
+
+        connection.commit()
+
+        return document_id
+
+    finally:
+        connection.close()
+
+def save_document_chunks(document_id, chunks):
+
+    connection = get_connection()
+
+    try:
+        cursor = connection.cursor()
+
+        for chunk_number, chunk_text in enumerate(chunks, start=1):
+
+            cursor.execute("""
+                INSERT INTO dbo.DocumentChunks
+                    (DocumentId, ChunkNumber, ChunkText)
+                VALUES (?, ?, ?)
+            """, (document_id, chunk_number, chunk_text))
+
+        connection.commit()
+
+        return len(chunks)
+
+    finally:
+        connection.close()
+
+def get_document_chunks(document_id):
+
+    connection = get_connection()
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            SELECT ChunkText
+            FROM dbo.DocumentChunks
+            WHERE DocumentId = ?
+            ORDER BY ChunkNumber
+        """, (document_id,))
+
+        rows = cursor.fetchall()
+
+        chunks = [row[0] for row in rows]
+
+        return chunks
+
+    finally:
+        connection.close()
+
+def get_document(document_id):
+
+    connection = get_connection()
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            SELECT DocumentId, FileName, TotalChunks
+            FROM dbo.Documents
+            WHERE DocumentId = ?
+        """, (document_id,))
+
+        row = cursor.fetchone()
+
+        if row:
+            return {
+                "DocumentId": row[0],
+                "FileName": row[1],
+                "TotalChunks": row[2]
+            }
+
+        return None
+
+    finally:
+        connection.close()
+
+def get_latest_document():
+
+    connection = get_connection()
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            SELECT TOP 1 DocumentId, FileName, TotalChunks
+            FROM dbo.Documents
+            WHERE Status = 'Processed'
+            ORDER BY DocumentId DESC
+        """)
+
+        row = cursor.fetchone()
+
+        if row:
+            return {
+                "DocumentId": row[0],
+                "FileName": row[1],
+                "TotalChunks": row[2]
+            }
+
+        return None
+
+    finally:
+        connection.close()
