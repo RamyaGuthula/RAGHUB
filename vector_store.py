@@ -1,6 +1,7 @@
 
 import faiss
 import numpy as np
+import os
 
 
 def create_faiss_index(dimension=3072):
@@ -45,3 +46,17 @@ def search_embeddings(index, query_embedding, top_k=3):
     )
 
     return similarities, indices
+
+def save_faiss_index(index, file_path):
+
+    os.makedirs(os.path.dirname(file_path), exist_ok=True)
+
+    faiss.write_index(index, file_path)
+
+
+def load_faiss_index(file_path):
+
+    if os.path.exists(file_path):
+        return faiss.read_index(file_path)
+
+    return None

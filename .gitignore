@@ -16,3 +16,6 @@ __pycache__/
 
 # Uploaded documents
 documents/
+
+#generated FAISS indexes
+vector_indexes/

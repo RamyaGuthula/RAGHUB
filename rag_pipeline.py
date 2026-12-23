@@ -8,10 +8,9 @@ import os
 
 load_dotenv()
 
-GENERATION_MODEL = "gemini-3.5-flash-lite"
 SIMILARITY_THRESHOLD = 0.60
 
-def generate_answer(question, retrieved_chunks):
+def generate_answer(question, retrieved_chunks, model_name):
 
     api_key = os.getenv("GEMINI_API_KEY")
 
@@ -43,7 +42,7 @@ Provide a clear and simple answer.
 
     try:
         interaction = client.interactions.create(
-            model=GENERATION_MODEL,
+            model=model_name,
             input=prompt,
             store=False
         )
@@ -89,7 +88,7 @@ def retrieve_relevant_chunks(
     return retrieved_chunks
 
 
-def ask_question(index, question, chunks, top_k=3):
+def ask_question(index, question, chunks, model_name, top_k=3):
 
     # Step 1: Retrieve relevant document chunks
     retrieved_chunks = retrieve_relevant_chunks(
@@ -108,7 +107,8 @@ def ask_question(index, question, chunks, top_k=3):
     # Step 2: Generate an answer using retrieved context
     answer = generate_answer(
         question,
-        retrieved_chunks
+        retrieved_chunks,
+        model_name
     )
 
     return {

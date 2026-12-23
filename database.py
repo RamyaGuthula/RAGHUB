@@ -4,7 +4,7 @@ def get_connection():
 
     connection_string = (
         "DRIVER={ODBC Driver 18 for SQL Server};"
-        "SERVER=localhost;"
+        "SERVER=tcp:localhost,1433;"
         "DATABASE=GenAIKnowledgeAssistant;"
         "Trusted_Connection=yes;"
         "Encrypt=yes;"
@@ -182,7 +182,8 @@ def get_user_by_email(email):
     finally:
         connection.close()
 
-def save_document(filename, total_chunks):
+
+def save_document(filename, total_chunks, user_id):
 
     connection = get_connection()
 
@@ -197,6 +198,12 @@ def save_document(filename, total_chunks):
         """, (filename, total_chunks, "Processed"))
 
         document_id = cursor.fetchone()[0]
+
+        # Give the uploading user access to this document
+        cursor.execute("""
+            INSERT INTO dbo.DocumentAccess (DocumentId, UserId)
+            VALUES (?, ?)
+        """, (document_id, user_id))
 
         connection.commit()
 
@@ -227,7 +234,8 @@ def save_document_chunks(document_id, chunks):
     finally:
         connection.close()
 
-def get_document_chunks(document_id):
+
+def get_document_chunks(document_id, user_id):
 
     connection = get_connection()
 
@@ -235,11 +243,14 @@ def get_document_chunks(document_id):
         cursor = connection.cursor()
 
         cursor.execute("""
-            SELECT ChunkText
-            FROM dbo.DocumentChunks
-            WHERE DocumentId = ?
-            ORDER BY ChunkNumber
-        """, (document_id,))
+            SELECT DC.ChunkText
+            FROM dbo.DocumentChunks DC
+            INNER JOIN dbo.DocumentAccess DA
+                ON DC.DocumentId = DA.DocumentId
+            WHERE DC.DocumentId = ?
+              AND DA.UserId = ?
+            ORDER BY DC.ChunkNumber
+        """, (document_id, user_id))
 
         rows = cursor.fetchall()
 
@@ -250,7 +261,7 @@ def get_document_chunks(document_id):
     finally:
         connection.close()
 
-def get_document(document_id):
+def get_document(document_id, user_id):
 
     connection = get_connection()
 
@@ -258,10 +269,16 @@ def get_document(document_id):
         cursor = connection.cursor()
 
         cursor.execute("""
-            SELECT DocumentId, FileName, TotalChunks
-            FROM dbo.Documents
-            WHERE DocumentId = ?
-        """, (document_id,))
+            SELECT
+                D.DocumentId,
+                D.FileName,
+                D.TotalChunks
+            FROM dbo.Documents D
+            INNER JOIN dbo.DocumentAccess DA
+                ON D.DocumentId = DA.DocumentId
+            WHERE D.DocumentId = ?
+              AND DA.UserId = ?
+        """, (document_id, user_id))
 
         row = cursor.fetchone()
 
@@ -277,7 +294,8 @@ def get_document(document_id):
     finally:
         connection.close()
 
-def get_latest_document():
+
+def get_latest_document(user_id):
 
     connection = get_connection()
 
@@ -285,11 +303,17 @@ def get_latest_document():
         cursor = connection.cursor()
 
         cursor.execute("""
-            SELECT TOP 1 DocumentId, FileName, TotalChunks
-            FROM dbo.Documents
-            WHERE Status = 'Processed'
-            ORDER BY DocumentId DESC
-        """)
+            SELECT TOP 1
+                D.DocumentId,
+                D.FileName,
+                D.TotalChunks
+            FROM dbo.Documents D
+            INNER JOIN dbo.DocumentAccess DA
+                ON D.DocumentId = DA.DocumentId
+            WHERE D.Status = 'Processed'
+              AND DA.UserId = ?
+            ORDER BY D.DocumentId DESC
+        """, (user_id,))
 
         row = cursor.fetchone()
 
@@ -301,6 +325,71 @@ def get_latest_document():
             }
 
         return None
+
+    finally:
+        connection.close()
+
+def get_user_preferences(user_id):
+
+    connection = get_connection()
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            SELECT LLMProvider, ModelName
+            FROM dbo.UserPreferences
+            WHERE UserId = ?
+        """, (user_id,))
+
+        row = cursor.fetchone()
+
+        if row:
+            return {
+                "LLMProvider": row[0],
+                "ModelName": row[1]
+            }
+
+        return None
+
+    finally:
+        connection.close()
+
+def save_user_preferences(user_id, provider, model):
+
+    connection = get_connection()
+
+    try:
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            IF EXISTS (
+                SELECT 1
+                FROM dbo.UserPreferences
+                WHERE UserId = ?
+            )
+            BEGIN
+                UPDATE dbo.UserPreferences
+                SET LLMProvider = ?,
+                    ModelName = ?,
+                    UpdatedAt = GETDATE()
+                WHERE UserId = ?
+            END
+            ELSE
+            BEGIN
+                INSERT INTO dbo.UserPreferences
+                    (UserId, LLMProvider, ModelName)
+                VALUES (?, ?, ?)
+            END
+        """, (
+            user_id,
+            provider, model, user_id,
+            user_id, provider, model
+        ))
+
+        connection.commit()
+
+        return True
 
     finally:
         connection.close()
